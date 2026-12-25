@@ -1,4 +1,3 @@
-import 'ply2d/style.css';
 import './styles.css';
 
 import {
@@ -51,15 +50,16 @@ import {
   triggerPlayerSkill,
   type BattleState,
 } from './game/physics';
-import {
-  preloadSpiritSprites,
-  renderBattleCanvas,
-  screenToArenaCoords,
-  type ArenaRenderAssets,
-} from './game/renderer';
 import { sound } from './game/sound';
 import { computeBeyStats, getCounterRelation } from './game/stats';
 import { biliToy } from './sdk/biliToy';
+import {
+  createBattleScene3D,
+  preloadSpiritSprites3D,
+  type BattleScene3DController,
+} from './three/battleScene3d';
+import { getPart3DThumbnailUrl, overridePartGlbFromFile } from './three/beybladeModel';
+import { createGarageStage3D, type Garage3DController } from './three/garageStage3d';
 import type {
   CustomStickerData,
   ExtractionRunState,
@@ -70,17 +70,6 @@ import type {
   PlayerSaveData,
   Rarity,
 } from './types';
-import {
-  createPartsGarageViewer,
-  type GaragePreviewController,
-} from './voxel/garageStage';
-import {
-  getBakedBeyTurntable,
-  getBakedPartTurntable,
-  getPartThumbnailUrl,
-  loadPartVolumesForBey,
-  overridePartVolumeFromFile,
-} from './voxel/partAssets';
 import {
   STICKER_GRID_SIZE,
   STICKER_PALETTE,
@@ -120,11 +109,11 @@ class BeybladeApp {
   private paintPixels: string[] = Array(STICKER_GRID_SIZE * STICKER_GRID_SIZE).fill('');
   private isPainting = false;
 
-  private garageViewer: GaragePreviewController | null = null;
+  private garageViewer: Garage3DController | null = null;
   private run: ExtractionRunState | null = null;
   private currentOpponent: MirrorOpponent | null = null;
   private battle: BattleState | null = null;
-  private arenaAssets: ArenaRenderAssets | null = null;
+  private battleScene3D: BattleScene3DController | null = null;
   private rafId: number | null = null;
   private lastFrameTs = 0;
   private modal: ModalState | null = null;
@@ -140,7 +129,7 @@ class BeybladeApp {
   }
 
   public async init(): Promise<void> {
-    preloadSpiritSprites();
+    preloadSpiritSprites3D();
     const loaded = await biliToy.loadSave();
     const uname = await biliToy.getUserName();
     this.save = normalizeSave(loaded ?? createInitialSave(uname));
@@ -206,8 +195,16 @@ class BeybladeApp {
     }
   }
 
+  private destroyBattleScene(): void {
+    if (this.battleScene3D) {
+      this.battleScene3D.destroy();
+      this.battleScene3D = null;
+    }
+  }
+
   private renderUI(): void {
     this.destroyGarageStack();
+    this.destroyBattleScene();
     if (this.tab !== 'arena') this.stopBattleLoop();
 
     const equippedIds = getEquippedPartIds(this.save);
@@ -227,7 +224,7 @@ class BeybladeApp {
             <div class="brand-badge">旋</div>
             <div>
               <h1>飓风搜打撤 · 分层陀螺</h1>
-              <small>ply2d 2.5D 体素改装 · 自定义贴纸 · 圣兽召唤</small>
+              <small>Three.js 3D 精工改装 · 自定义贴纸 · 圣兽召唤</small>
             </div>
           </div>
           <div class="top-metrics">
@@ -259,7 +256,8 @@ class BeybladeApp {
       void this.populatePartThumbnails();
     } else if (this.tab === 'shop') {
       void this.populatePartThumbnails();
-    } else if (this.battle && this.arenaAssets) {
+    } else if (this.battle && this.currentOpponent) {
+      this.mountBattleScene3D();
       this.startBattleLoop();
     }
   }
@@ -444,9 +442,9 @@ class BeybladeApp {
               <strong>${SLOT_META[this.activeSlot].label}</strong> · 显示 ${slotParts.length}/${allSlotParts.length} 件（全图鉴 ${PART_CATALOG.length} 件）
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <label class="vox-upload-label" title="直接加载本地 MagicaVoxel .vox 或水平 PNG 切片条替换当前已装备零件的外观">
-                导入 .vox / 切片图替换【${activeEquippedPart.name}】
-                <input type="file" id="vox-file-input" accept=".vox,.png" />
+              <label class="vox-upload-label" title="直接加载本地 .glb / .gltf 3D 模型热替换当前已装备零件的外观">
+                导入 .glb 模型替换【${activeEquippedPart.name}】
+                <input type="file" id="vox-file-input" accept=".glb,.gltf" />
               </label>
               <button
                 class="mini-btn ${repairAllPreview.count > 0 ? 'repair-btn' : ''}"
@@ -987,7 +985,10 @@ class BeybladeApp {
         </div>
 
         <div class="arena-box">
-          <canvas id="battle-canvas" width="640" height="480"></canvas>
+          <div class="arena-stage-stack">
+            <canvas id="battle-canvas" width="640" height="480"></canvas>
+            <canvas id="battle-fx-canvas" width="640" height="480"></canvas>
+          </div>
         </div>
 
         <div class="battle-controls">
@@ -1235,13 +1236,13 @@ class BeybladeApp {
       const equippedIds = getEquippedPartIds(this.save);
       const targetPartId = equippedIds[this.activeSlot];
       try {
-        await overridePartVolumeFromFile(targetPartId, file);
-        this.showToast(`已热加载自定义体素：${file.name}`);
+        await overridePartGlbFromFile(targetPartId, file);
+        this.showToast(`已热加载自定义 3D 模型：${file.name}`);
         await this.refreshGaragePreview();
         await this.populatePartThumbnails();
       } catch (err) {
         console.error(err);
-        this.showToast('解析失败：请确认是标准 MagicaVoxel .vox 或水平切片 .png');
+        this.showToast('解析失败：请确认是标准 .glb 或 .gltf 3D 模型文件');
       }
     });
 
@@ -1411,46 +1412,28 @@ class BeybladeApp {
     const battleCanvas = this.root.querySelector<HTMLCanvasElement>('#battle-canvas');
     let aimPointerId = -1;
     battleCanvas?.addEventListener('pointerdown', (e) => {
-      if (!this.battle) return;
+      if (!this.battle || !this.battleScene3D) return;
       if (this.battle.phase === 'launch') {
         triggerPlayerLaunch(this.battle);
       } else if (this.battle.phase === 'fighting') {
         aimPointerId = e.pointerId;
         battleCanvas.setPointerCapture?.(e.pointerId);
-        const pt = screenToArenaCoords(
-          battleCanvas,
-          e.clientX,
-          e.clientY,
-          this.battle.arenaRadius,
-          this.battle.camera
-        );
+        const pt = this.battleScene3D.screenToArenaCoords(e.clientX, e.clientY);
         setAimTarget(this.battle, true, pt.x, pt.y, true);
       }
     });
     battleCanvas?.addEventListener('pointermove', (e) => {
-      if (!this.battle || this.battle.phase !== 'fighting') return;
-      const pt = screenToArenaCoords(
-        battleCanvas,
-        e.clientX,
-        e.clientY,
-        this.battle.arenaRadius,
-        this.battle.camera
-      );
+      if (!this.battle || !this.battleScene3D || this.battle.phase !== 'fighting') return;
+      const pt = this.battleScene3D.screenToArenaCoords(e.clientX, e.clientY);
       setAimTarget(this.battle, true, pt.x, pt.y, aimPointerId === e.pointerId);
     });
     battleCanvas?.addEventListener('pointerup', (e) => {
-      if (!this.battle) return;
+      if (!this.battle || !this.battleScene3D) return;
       if (aimPointerId === e.pointerId) {
         aimPointerId = -1;
         battleCanvas.releasePointerCapture?.(e.pointerId);
         if (this.battle.phase === 'fighting') {
-          const pt = screenToArenaCoords(
-            battleCanvas,
-            e.clientX,
-            e.clientY,
-            this.battle.arenaRadius,
-            this.battle.camera
-          );
+          const pt = this.battleScene3D.screenToArenaCoords(e.clientX, e.clientY);
           triggerPlayerDash(this.battle, pt.x, pt.y);
           setAimTarget(this.battle, e.pointerType === 'mouse', pt.x, pt.y, false);
         }
@@ -1539,12 +1522,12 @@ class BeybladeApp {
     const canvas = this.root.querySelector<HTMLCanvasElement>('#garage-canvas');
     if (!canvas) return;
     const equippedIds = getEquippedPartIds(this.save);
-    const parts = await loadPartVolumesForBey(equippedIds, this.save.customSticker ?? null);
     const spinSpeed = this.save.loadout.spin === 'right' ? 1.45 : -1.45;
 
     this.destroyGarageStack();
-    this.garageViewer = createPartsGarageViewer(canvas, {
-      parts,
+    this.garageViewer = createGarageStage3D(canvas, {
+      partIds: equippedIds,
+      customSticker: this.save.customSticker ?? null,
       activeSlot: this.activeSlot,
       gap: this.partGap,
       autoSpin: spinSpeed,
@@ -1553,13 +1536,11 @@ class BeybladeApp {
 
   private async populatePartThumbnails(): Promise<void> {
     const imgs = this.root.querySelectorAll<HTMLImageElement>('img[data-thumb-part]');
-    await Promise.all(
-      Array.from(imgs).map(async (img) => {
-        const id = img.dataset.thumbPart;
-        if (!id) return;
-        img.src = await getPartThumbnailUrl(id);
-      })
-    );
+    for (const img of Array.from(imgs)) {
+      const id = img.dataset.thumbPart;
+      if (!id) continue;
+      img.src = await getPart3DThumbnailUrl(id);
+    }
   }
 
   private async beginExtractionZone(zoneId: string): Promise<void> {
@@ -1589,20 +1570,6 @@ class BeybladeApp {
     const playerStats = computeBeyStats(playerPartIds, this.save.loadout.spin, playerDurs);
     const enemyStats = computeBeyStats(opp.partIds, opp.spin);
 
-    const [playerSheet, enemySheet] = await Promise.all([
-      getBakedBeyTurntable(playerPartIds, 64, 96, this.save.customSticker ?? null),
-      getBakedBeyTurntable(opp.partIds, 64, 96, null),
-    ]);
-
-    const partSheets = new Map<string, Awaited<ReturnType<typeof getBakedPartTurntable>>>();
-    const uniquePartIds = new Set([...Object.values(playerPartIds), ...Object.values(opp.partIds)]);
-    await Promise.all(
-      Array.from(uniquePartIds).map(async (pid) => {
-        partSheets.set(pid, await getBakedPartTurntable(pid, 20, 76));
-      })
-    );
-
-    this.arenaAssets = { playerSheet, enemySheet, partSheets };
     this.battle = createBattleState(
       this.save.playerName,
       playerStats,
@@ -1615,6 +1582,22 @@ class BeybladeApp {
     this.renderUI();
   }
 
+  private mountBattleScene3D(): void {
+    this.destroyBattleScene();
+    if (!this.battle || !this.currentOpponent) return;
+    const glCanvas = this.root.querySelector<HTMLCanvasElement>('#battle-canvas');
+    const fxCanvas = this.root.querySelector<HTMLCanvasElement>('#battle-fx-canvas');
+    if (!glCanvas || !fxCanvas) return;
+
+    this.battleScene3D = createBattleScene3D(glCanvas, fxCanvas, {
+      riskLevel: this.battle.zone.riskLevel,
+      ringColor: this.battle.zone.ringColor,
+      playerPartIds: getEquippedPartIds(this.save),
+      playerSticker: this.save.customSticker ?? null,
+      enemyPartIds: this.currentOpponent.partIds,
+    });
+  }
+
   private startBattleLoop(): void {
     this.stopBattleLoop();
     this.lastFrameTs = performance.now();
@@ -1623,13 +1606,9 @@ class BeybladeApp {
       const dt = (now - this.lastFrameTs) / 1000;
       this.lastFrameTs = now;
 
-      if (this.battle && this.arenaAssets && this.tab === 'arena') {
+      if (this.battle && this.battleScene3D && this.tab === 'arena') {
         stepBattle(this.battle, dt, this.currentOpponent?.aiSkillLevel ?? 0.7);
-        const canvas = this.root.querySelector<HTMLCanvasElement>('#battle-canvas');
-        const ctx = canvas?.getContext('2d');
-        if (canvas && ctx) {
-          renderBattleCanvas(ctx, canvas.width, canvas.height, this.battle, this.arenaAssets);
-        }
+        this.battleScene3D.render(this.battle);
         this.syncBattleHud();
 
         if (this.battle.phase === 'finished' && this.battle.result && !this.resultHandled) {

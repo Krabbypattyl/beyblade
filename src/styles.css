@@ -1595,3 +1595,37 @@ button {
     display: none;
   }
 }
+
+
+/* ==================== THREE.JS 3D ARENA & GARAGE CANVAS STACK ==================== */
+.arena-stage-stack {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  aspect-ratio: 4 / 3;
+}
+
+.arena-stage-stack #battle-canvas,
+.arena-stage-stack #battle-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#battle-fx-canvas {
+  pointer-events: none;
+}
+
+#garage-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+#garage-canvas:active {
+  cursor: grabbing;
+}
