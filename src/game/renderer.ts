@@ -198,10 +198,7 @@ export function renderBattleCanvas(
     ctx.restore();
   }
 
-  // 10.5. 动漫风格粗描边烟雾团（Comic Smoke Puffs）
-  drawSmokePuffs(ctx, state);
-
-  // 10.6. 圣兽降临垂直光柱（Light Pillar，仅前 0.85s 冲天爆发，不遮挡操作）
+  // 10.5. 圣兽降临垂直光柱（Light Pillar，仅前 0.85s 冲天爆发，不遮挡操作）
   drawSummonLightPillars(ctx, state);
 
   // 11. 高对比度白热核 + 放射星芒撞击爆发（GYRODASH 灵魂打击感！）
@@ -957,26 +954,6 @@ function drawSummonLightPillars(ctx: CanvasRenderingContext2D, state: BattleStat
     ctx.fillRect(b.x - pillarW, b.y - 340, pillarW * 2, 354);
     ctx.restore();
   }
-}
-
-/**
- * 动漫卡通烟雾团（Cel-Shaded Comic Smoke Puffs）
- */
-function drawSmokePuffs(ctx: CanvasRenderingContext2D, state: BattleState): void {
-  if (state.smokePuffs.length === 0) return;
-  ctx.save();
-  for (const s of state.smokePuffs) {
-    const t = Math.max(0, s.life / s.maxLife);
-    ctx.globalAlpha = Math.min(0.92, t * 1.25);
-    ctx.fillStyle = s.color;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /**

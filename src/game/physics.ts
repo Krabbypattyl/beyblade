@@ -172,17 +172,6 @@ export interface MangaImpactFX {
   seed: number;
 }
 
-export interface SmokePuff {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  life: number;
-  maxLife: number;
-  color: string;
-}
-
 export interface DynamicCameraState {
   zoom: number;
   targetZoom: number;
@@ -205,7 +194,6 @@ export interface BattleState {
   burstSlowMo: BurstSlowMo | null;
   speedlines: SpeedlinesFX | null;
   mangaImpact: MangaImpactFX | null;
-  smokePuffs: SmokePuff[];
   camera: DynamicCameraState;
   launchCursor: number;
   launchDir: number;
@@ -317,7 +305,6 @@ export function createBattleState(
     burstSlowMo: null,
     speedlines: null,
     mangaImpact: null,
-    smokePuffs: [],
     camera: {
       zoom: 1.07,
       targetZoom: 1.07,
@@ -384,7 +371,6 @@ export function triggerPlayerLaunch(state: BattleState): void {
     addFloatingText(state, state.player.x, state.player.y - 38, '完美发射! +15%转速', '#fbbf24', 1.25);
     spawnSparks(state, state.player.x, state.player.y, '#fbbf24', 30, 230, true);
     spawnShockwave(state, state.player.x, state.player.y, 120, '#fbbf24', 5);
-    spawnSmokePuffs(state, state.player.x, state.player.y, 7, '#fef9c3');
     triggerSpeedlines(state, '#38bdf8', 0.58, 0.92);
     focusCamera(state, 1.16, state.player.x * 0.22, state.player.y * 0.22, -0.022, 0.42);
     state.shake = 8;
@@ -395,14 +381,12 @@ export function triggerPlayerLaunch(state: BattleState): void {
     resBoost = 14;
     addFloatingText(state, state.player.x, state.player.y - 34, '精准发射 +6%', '#38bdf8', 1.05);
     spawnSparks(state, state.player.x, state.player.y, '#38bdf8', 14, 150, true);
-    spawnSmokePuffs(state, state.player.x, state.player.y, 5, '#e0f2fe');
     triggerSpeedlines(state, '#38bdf8', 0.36, 0.6);
     focusCamera(state, 1.1, 0, 0, 0.014, 0.32);
     sound.playLaunch('GOOD');
   } else {
     state.launchGrade = 'NORMAL';
     addFloatingText(state, state.player.x, state.player.y - 30, '发射入盘!', '#cbd5e1', 0.95);
-    spawnSmokePuffs(state, state.player.x, state.player.y, 4, '#e2e8f0');
     focusCamera(state, 1.0, 0, 0, 0, 0.2);
     sound.playLaunch('NORMAL');
   }
@@ -532,12 +516,9 @@ function executeDash(
   const col = isMax ? '#fbbf24' : actor.id === 'player' ? '#22d3ee' : '#fb7185';
   spawnSparks(state, actor.x, actor.y, col, isMax ? 24 : 13, isMax ? 235 : 170, true);
   spawnShockwave(state, actor.x, actor.y, isMax ? 96 : 62, col, isMax ? 4.2 : 2.8);
-  if (clampedCharge >= 0.72) {
-    spawnSmokePuffs(state, actor.x, actor.y, isMax ? 6 : 4, isMax ? '#fef3c7' : '#e0f2fe');
-    if (actor.id === 'player') {
-      triggerSpeedlines(state, col, isMax ? 0.44 : 0.28, isMax ? 0.85 : 0.55);
-      focusCamera(state, isMax ? 1.11 : 1.06, actor.x * 0.16, actor.y * 0.16, (dx >= 0 ? 1 : -1) * 0.014, 0.3);
-    }
+  if (clampedCharge >= 0.72 && actor.id === 'player') {
+    triggerSpeedlines(state, col, isMax ? 0.44 : 0.28, isMax ? 0.85 : 0.55);
+    focusCamera(state, isMax ? 1.11 : 1.06, actor.x * 0.16, actor.y * 0.16, (dx >= 0 ? 1 : -1) * 0.014, 0.3);
   }
   if (isMax && actor.id === 'player') {
     addFloatingText(state, actor.x, actor.y - 34, '满蓄超距突袭!', '#fbbf24', 1.12);
@@ -566,7 +547,6 @@ function activateSpiritSkill(state: BattleState, actor: BeyEntity, target: BeyEn
   addFloatingText(state, actor.x, actor.y - 46, `${skill.spiritName} · ${skill.name}!`, skill.color, 1.35);
   spawnSparks(state, actor.x, actor.y, skill.color, 46, 300, true);
   spawnSparks(state, actor.x, actor.y, skill.accentColor, 26, 220, true);
-  spawnSmokePuffs(state, actor.x, actor.y, 8, skill.accentColor);
   triggerSpeedlines(state, skill.color, 1.15, 1.0);
   triggerMangaImpact(state, actor.x, actor.y, skill.color, skill.accentColor, 0.11);
   focusCamera(state, 1.17, actor.x * 0.26, actor.y * 0.26, actor.id === 'player' ? -0.022 : 0.022, 0.68);
@@ -644,7 +624,6 @@ export function stepBattle(state: BattleState, dtRaw: number, aiSkillLevel = 0.7
     state.player.angle += realDt * 4.5 * (state.player.stats.spin === 'right' ? 1 : -1);
     state.enemy.angle += realDt * 4.5 * (state.enemy.stats.spin === 'right' ? 1 : -1);
     updateParticles(state, realDt);
-    updateSmokePuffs(state, realDt);
     updateShockwaves(state, realDt);
     updateImpactBursts(state, realDt);
     updateEnergyArcs(state, realDt);
@@ -660,7 +639,6 @@ export function stepBattle(state: BattleState, dtRaw: number, aiSkillLevel = 0.7
   }
 
   updateParticles(state, dt);
-  updateSmokePuffs(state, dt);
   updateShockwaves(state, dt);
   updateImpactBursts(state, dt);
   updateEnergyArcs(state, dt);
@@ -944,7 +922,6 @@ function updateBeyPhysics(state: BattleState, b: BeyEntity, other: BeyEntity, dt
         b.alive = false;
         addFloatingText(state, b.x, b.y - 24, '轰飞出盘!', '#f43f5e', 1.35);
         spawnSparks(state, b.x, b.y, '#f43f5e', 28, 230, true);
-        spawnSmokePuffs(state, b.x, b.y, 9, '#ffe4e6');
         spawnImpactBurst(state, b.x, b.y, 68, '#f43f5e', 10);
         triggerMangaImpact(state, b.x, b.y, '#f43f5e', '#ffffff', 0.12);
         triggerSpeedlines(state, '#f43f5e', 0.72, 0.95);
@@ -1049,7 +1026,6 @@ function handleBeyCollision(state: BattleState): void {
     spawnShockwave(state, a.x, a.y, 125, '#38bdf8', 5);
     spawnSparks(state, midX, midY, '#22d3ee', 28, 280, true);
     spawnSparks(state, midX, midY, '#fbbf24', 18, 220, true);
-    spawnSmokePuffs(state, midX, midY, 7, '#e0f2fe');
     triggerMangaImpact(state, midX, midY, '#22d3ee', '#ffffff', 0.095);
     triggerSpeedlines(state, '#22d3ee', 0.44, 0.95);
     focusCamera(state, 1.18, midX * 0.25, midY * 0.25, -0.02, 0.36);
@@ -1202,7 +1178,6 @@ function handleBeyCollision(state: BattleState): void {
     if (heavy) {
       state.hitstop = Math.max(state.hitstop, 0.055);
       state.shake = Math.max(state.shake, 9);
-      spawnSmokePuffs(state, midX, midY, 6, '#fef3c7');
       triggerMangaImpact(state, midX, midY, '#f97316', '#ffffff', 0.085);
       focusCamera(state, 1.14, midX * 0.22, midY * 0.22, (nx >= 0 ? 1 : -1) * 0.018, 0.28);
       addFloatingText(state, midX, midY - 24, '重击!', '#fb923c', 1.12);
@@ -1242,7 +1217,6 @@ function triggerBurstKO(state: BattleState, loser: BeyEntity, winner: BeyEntity)
   addFloatingText(state, loser.x, loser.y - 42, '爆裂解体 BURST KO!', '#fbbf24', 1.48);
   spawnSparks(state, loser.x, loser.y, '#fbbf24', 56, 360, true);
   spawnSparks(state, loser.x, loser.y, '#f43f5e', 36, 290, true);
-  spawnSmokePuffs(state, loser.x, loser.y, 11, '#fef08a');
   triggerMangaImpact(state, loser.x, loser.y, '#f43f5e', '#fef08a', 0.12);
   triggerSpeedlines(state, '#fbbf24', 0.85, 1.0);
   spawnShockwave(state, loser.x, loser.y, 195, '#fbbf24', 6.5);
@@ -1497,46 +1471,6 @@ function triggerMangaImpact(
     accent,
     seed: Math.random() * 100,
   };
-}
-
-function spawnSmokePuffs(
-  state: BattleState,
-  x: number,
-  y: number,
-  count: number,
-  color = '#f8fafc'
-): void {
-  for (let i = 0; i < count; i++) {
-    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-    const spd = 45 + Math.random() * 95;
-    const maxLife = 0.34 + Math.random() * 0.24;
-    state.smokePuffs.push({
-      x: x + Math.cos(ang) * 8,
-      y: y + Math.sin(ang) * 8,
-      vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd,
-      r: 7 + Math.random() * 9,
-      life: maxLife,
-      maxLife,
-      color,
-    });
-  }
-}
-
-function updateSmokePuffs(state: BattleState, dt: number): void {
-  for (let i = state.smokePuffs.length - 1; i >= 0; i--) {
-    const s = state.smokePuffs[i];
-    s.life -= dt;
-    if (s.life <= 0) {
-      state.smokePuffs.splice(i, 1);
-      continue;
-    }
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.vx *= Math.pow(0.9, dt * 60);
-    s.vy *= Math.pow(0.9, dt * 60);
-    s.r += 16 * dt;
-  }
 }
 
 function focusCamera(
