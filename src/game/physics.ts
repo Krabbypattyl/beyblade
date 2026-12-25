@@ -155,6 +155,46 @@ export interface BurstSlowMo {
   winner: 'player' | 'enemy';
 }
 
+export interface SpeedlinesFX {
+  timer: number;
+  maxTimer: number;
+  color: string;
+  intensity: number;
+}
+
+export interface MangaImpactFX {
+  timer: number;
+  maxTimer: number;
+  x: number;
+  y: number;
+  color: string;
+  accent: string;
+  seed: number;
+}
+
+export interface SmokePuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface DynamicCameraState {
+  zoom: number;
+  targetZoom: number;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  roll: number;
+  targetRoll: number;
+  focusTimer: number;
+}
+
 export interface BattleState {
   phase: BattlePhase;
   arenaRadius: number;
@@ -163,6 +203,10 @@ export interface BattleState {
   hitstop: number;
   shake: number;
   burstSlowMo: BurstSlowMo | null;
+  speedlines: SpeedlinesFX | null;
+  mangaImpact: MangaImpactFX | null;
+  smokePuffs: SmokePuff[];
+  camera: DynamicCameraState;
   launchCursor: number;
   launchDir: number;
   launchGrade: '' | 'PERFECT' | 'GOOD' | 'NORMAL';
@@ -271,6 +315,20 @@ export function createBattleState(
     hitstop: 0,
     shake: 0,
     burstSlowMo: null,
+    speedlines: null,
+    mangaImpact: null,
+    smokePuffs: [],
+    camera: {
+      zoom: 1.07,
+      targetZoom: 1.07,
+      x: 0,
+      y: 0,
+      targetX: 0,
+      targetY: 0,
+      roll: 0,
+      targetRoll: 0,
+      focusTimer: 0,
+    },
     launchCursor: 0.1,
     launchDir: 1,
     launchGrade: '',
@@ -326,6 +384,9 @@ export function triggerPlayerLaunch(state: BattleState): void {
     addFloatingText(state, state.player.x, state.player.y - 38, '完美发射! +15%转速', '#fbbf24', 1.25);
     spawnSparks(state, state.player.x, state.player.y, '#fbbf24', 30, 230, true);
     spawnShockwave(state, state.player.x, state.player.y, 120, '#fbbf24', 5);
+    spawnSmokePuffs(state, state.player.x, state.player.y, 7, '#fef9c3');
+    triggerSpeedlines(state, '#38bdf8', 0.58, 0.92);
+    focusCamera(state, 1.16, state.player.x * 0.22, state.player.y * 0.22, -0.022, 0.42);
     state.shake = 8;
     sound.playLaunch('PERFECT');
   } else if (distFromCenter <= 0.2) {
@@ -334,10 +395,15 @@ export function triggerPlayerLaunch(state: BattleState): void {
     resBoost = 14;
     addFloatingText(state, state.player.x, state.player.y - 34, '精准发射 +6%', '#38bdf8', 1.05);
     spawnSparks(state, state.player.x, state.player.y, '#38bdf8', 14, 150, true);
+    spawnSmokePuffs(state, state.player.x, state.player.y, 5, '#e0f2fe');
+    triggerSpeedlines(state, '#38bdf8', 0.36, 0.6);
+    focusCamera(state, 1.1, 0, 0, 0.014, 0.32);
     sound.playLaunch('GOOD');
   } else {
     state.launchGrade = 'NORMAL';
     addFloatingText(state, state.player.x, state.player.y - 30, '发射入盘!', '#cbd5e1', 0.95);
+    spawnSmokePuffs(state, state.player.x, state.player.y, 4, '#e2e8f0');
+    focusCamera(state, 1.0, 0, 0, 0, 0.2);
     sound.playLaunch('NORMAL');
   }
 
@@ -466,6 +532,13 @@ function executeDash(
   const col = isMax ? '#fbbf24' : actor.id === 'player' ? '#22d3ee' : '#fb7185';
   spawnSparks(state, actor.x, actor.y, col, isMax ? 24 : 13, isMax ? 235 : 170, true);
   spawnShockwave(state, actor.x, actor.y, isMax ? 96 : 62, col, isMax ? 4.2 : 2.8);
+  if (clampedCharge >= 0.72) {
+    spawnSmokePuffs(state, actor.x, actor.y, isMax ? 6 : 4, isMax ? '#fef3c7' : '#e0f2fe');
+    if (actor.id === 'player') {
+      triggerSpeedlines(state, col, isMax ? 0.44 : 0.28, isMax ? 0.85 : 0.55);
+      focusCamera(state, isMax ? 1.11 : 1.06, actor.x * 0.16, actor.y * 0.16, (dx >= 0 ? 1 : -1) * 0.014, 0.3);
+    }
+  }
   if (isMax && actor.id === 'player') {
     addFloatingText(state, actor.x, actor.y - 34, '满蓄超距突袭!', '#fbbf24', 1.12);
   }
@@ -493,6 +566,10 @@ function activateSpiritSkill(state: BattleState, actor: BeyEntity, target: BeyEn
   addFloatingText(state, actor.x, actor.y - 46, `${skill.spiritName} · ${skill.name}!`, skill.color, 1.35);
   spawnSparks(state, actor.x, actor.y, skill.color, 46, 300, true);
   spawnSparks(state, actor.x, actor.y, skill.accentColor, 26, 220, true);
+  spawnSmokePuffs(state, actor.x, actor.y, 8, skill.accentColor);
+  triggerSpeedlines(state, skill.color, 1.15, 1.0);
+  triggerMangaImpact(state, actor.x, actor.y, skill.color, skill.accentColor, 0.11);
+  focusCamera(state, 1.17, actor.x * 0.26, actor.y * 0.26, actor.id === 'player' ? -0.022 : 0.022, 0.68);
   spawnShockwave(state, actor.x, actor.y, 185, skill.color, 6);
   spawnShockwave(state, actor.x, actor.y, 120, skill.accentColor, 4);
   spawnImpactBurst(state, actor.x, actor.y, 76, skill.color, 12);
@@ -540,11 +617,20 @@ export function stepBattle(state: BattleState, dtRaw: number, aiSkillLevel = 0.7
     state.cutIn.timer -= realDt;
     if (state.cutIn.timer <= 0) state.cutIn = null;
   }
+  if (state.speedlines) {
+    state.speedlines.timer -= realDt;
+    if (state.speedlines.timer <= 0) state.speedlines = null;
+  }
+  if (state.mangaImpact) {
+    state.mangaImpact.timer -= realDt;
+    if (state.mangaImpact.timer <= 0) state.mangaImpact = null;
+  }
   if (state.shake > 0) state.shake = Math.max(0, state.shake - realDt * 28);
   if (state.spinStealBeam) {
     state.spinStealBeam.timer -= realDt;
     if (state.spinStealBeam.timer <= 0) state.spinStealBeam = null;
   }
+  updateCamera(state, realDt);
 
   if (state.phase === 'launch') {
     state.launchCursor += state.launchDir * realDt * 1.35;
@@ -558,6 +644,7 @@ export function stepBattle(state: BattleState, dtRaw: number, aiSkillLevel = 0.7
     state.player.angle += realDt * 4.5 * (state.player.stats.spin === 'right' ? 1 : -1);
     state.enemy.angle += realDt * 4.5 * (state.enemy.stats.spin === 'right' ? 1 : -1);
     updateParticles(state, realDt);
+    updateSmokePuffs(state, realDt);
     updateShockwaves(state, realDt);
     updateImpactBursts(state, realDt);
     updateEnergyArcs(state, realDt);
@@ -573,6 +660,7 @@ export function stepBattle(state: BattleState, dtRaw: number, aiSkillLevel = 0.7
   }
 
   updateParticles(state, dt);
+  updateSmokePuffs(state, dt);
   updateShockwaves(state, dt);
   updateImpactBursts(state, dt);
   updateEnergyArcs(state, dt);
@@ -856,7 +944,11 @@ function updateBeyPhysics(state: BattleState, b: BeyEntity, other: BeyEntity, dt
         b.alive = false;
         addFloatingText(state, b.x, b.y - 24, '轰飞出盘!', '#f43f5e', 1.35);
         spawnSparks(state, b.x, b.y, '#f43f5e', 28, 230, true);
+        spawnSmokePuffs(state, b.x, b.y, 9, '#ffe4e6');
         spawnImpactBurst(state, b.x, b.y, 68, '#f43f5e', 10);
+        triggerMangaImpact(state, b.x, b.y, '#f43f5e', '#ffffff', 0.12);
+        triggerSpeedlines(state, '#f43f5e', 0.72, 0.95);
+        focusCamera(state, 1.28, b.x * 0.36, b.y * 0.36, (b.x >= 0 ? 1 : -1) * 0.032, 0.95);
         sound.playBurstKO();
         state.shake = 13;
         finishBattle(state, b.id === 'player' ? 'enemy' : 'player', 'over');
@@ -957,6 +1049,10 @@ function handleBeyCollision(state: BattleState): void {
     spawnShockwave(state, a.x, a.y, 125, '#38bdf8', 5);
     spawnSparks(state, midX, midY, '#22d3ee', 28, 280, true);
     spawnSparks(state, midX, midY, '#fbbf24', 18, 220, true);
+    spawnSmokePuffs(state, midX, midY, 7, '#e0f2fe');
+    triggerMangaImpact(state, midX, midY, '#22d3ee', '#ffffff', 0.095);
+    triggerSpeedlines(state, '#22d3ee', 0.44, 0.95);
+    focusCamera(state, 1.18, midX * 0.25, midY * 0.25, -0.02, 0.36);
 
     if (b.lock <= 0 && b.alive) {
       triggerBurstKO(state, b, a);
@@ -1106,6 +1202,9 @@ function handleBeyCollision(state: BattleState): void {
     if (heavy) {
       state.hitstop = Math.max(state.hitstop, 0.055);
       state.shake = Math.max(state.shake, 9);
+      spawnSmokePuffs(state, midX, midY, 6, '#fef3c7');
+      triggerMangaImpact(state, midX, midY, '#f97316', '#ffffff', 0.085);
+      focusCamera(state, 1.14, midX * 0.22, midY * 0.22, (nx >= 0 ? 1 : -1) * 0.018, 0.28);
       addFloatingText(state, midX, midY - 24, '重击!', '#fb923c', 1.12);
     }
   }
@@ -1143,6 +1242,9 @@ function triggerBurstKO(state: BattleState, loser: BeyEntity, winner: BeyEntity)
   addFloatingText(state, loser.x, loser.y - 42, '爆裂解体 BURST KO!', '#fbbf24', 1.48);
   spawnSparks(state, loser.x, loser.y, '#fbbf24', 56, 360, true);
   spawnSparks(state, loser.x, loser.y, '#f43f5e', 36, 290, true);
+  spawnSmokePuffs(state, loser.x, loser.y, 11, '#fef08a');
+  triggerMangaImpact(state, loser.x, loser.y, '#f43f5e', '#fef08a', 0.12);
+  triggerSpeedlines(state, '#fbbf24', 0.85, 1.0);
   spawnShockwave(state, loser.x, loser.y, 195, '#fbbf24', 6.5);
   spawnShockwave(state, loser.x, loser.y, 138, '#f43f5e', 5);
   spawnImpactBurst(state, loser.x, loser.y, 102, '#f43f5e', 14);
@@ -1369,4 +1471,120 @@ function updateDebris(state: BattleState, dt: number): void {
     }
     d.angle += d.vAngle * dt;
   }
+}
+
+function triggerSpeedlines(state: BattleState, color: string, duration: number, intensity = 0.85): void {
+  if (state.speedlines && state.speedlines.intensity > intensity && state.speedlines.timer > duration * 0.6) {
+    return;
+  }
+  state.speedlines = { timer: duration, maxTimer: duration, color, intensity };
+}
+
+function triggerMangaImpact(
+  state: BattleState,
+  x: number,
+  y: number,
+  color: string,
+  accent: string,
+  duration = 0.09
+): void {
+  state.mangaImpact = {
+    timer: duration,
+    maxTimer: duration,
+    x,
+    y,
+    color,
+    accent,
+    seed: Math.random() * 100,
+  };
+}
+
+function spawnSmokePuffs(
+  state: BattleState,
+  x: number,
+  y: number,
+  count: number,
+  color = '#f8fafc'
+): void {
+  for (let i = 0; i < count; i++) {
+    const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const spd = 45 + Math.random() * 95;
+    const maxLife = 0.34 + Math.random() * 0.24;
+    state.smokePuffs.push({
+      x: x + Math.cos(ang) * 8,
+      y: y + Math.sin(ang) * 8,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      r: 7 + Math.random() * 9,
+      life: maxLife,
+      maxLife,
+      color,
+    });
+  }
+}
+
+function updateSmokePuffs(state: BattleState, dt: number): void {
+  for (let i = state.smokePuffs.length - 1; i >= 0; i--) {
+    const s = state.smokePuffs[i];
+    s.life -= dt;
+    if (s.life <= 0) {
+      state.smokePuffs.splice(i, 1);
+      continue;
+    }
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vx *= Math.pow(0.9, dt * 60);
+    s.vy *= Math.pow(0.9, dt * 60);
+    s.r += 16 * dt;
+  }
+}
+
+function focusCamera(
+  state: BattleState,
+  zoom: number,
+  x: number,
+  y: number,
+  roll: number,
+  holdSec: number
+): void {
+  if (state.burstSlowMo) return;
+  const cam = state.camera;
+  cam.targetZoom = Math.max(1.0, Math.min(1.4, zoom));
+  cam.targetX = Math.max(-75, Math.min(75, x));
+  cam.targetY = Math.max(-60, Math.min(60, y));
+  cam.targetRoll = Math.max(-0.04, Math.min(0.04, roll));
+  cam.focusTimer = Math.max(cam.focusTimer, holdSec);
+}
+
+function updateCamera(state: BattleState, realDt: number): void {
+  const cam = state.camera;
+  if (state.burstSlowMo) {
+    const p = 1 - state.burstSlowMo.timer / state.burstSlowMo.maxTimer;
+    const zoomCurve = p < 0.18 ? p / 0.18 : p < 0.82 ? 1.0 : Math.max(0, (1 - p) / 0.18);
+    cam.targetZoom = 1.0 + zoomCurve * 0.36;
+    cam.targetX = state.burstSlowMo.x * 0.42 * zoomCurve;
+    cam.targetY = state.burstSlowMo.y * 0.42 * zoomCurve;
+    cam.targetRoll = (state.burstSlowMo.x >= 0 ? 1 : -1) * 0.025 * zoomCurve;
+  } else if (state.phase === 'launch') {
+    cam.targetZoom = 1.07;
+    cam.targetX = 0;
+    cam.targetY = 0;
+    cam.targetRoll = 0;
+  } else if (cam.focusTimer > 0) {
+    cam.focusTimer -= realDt;
+  } else {
+    // 常规实战：随双方距离轻微动态呼吸推拉，距离越近略微拉近增加压迫感！
+    const d = Math.hypot(state.player.x - state.enemy.x, state.player.y - state.enemy.y);
+    const proximityZoom = state.phase === 'fighting' && d < 120 ? (1 - d / 120) * 0.055 : 0;
+    cam.targetZoom = 1.0 + proximityZoom;
+    cam.targetX = (state.player.x + state.enemy.x) * 0.05;
+    cam.targetY = (state.player.y + state.enemy.y) * 0.05;
+    cam.targetRoll = 0;
+  }
+
+  const k = 1 - Math.exp(-9.5 * realDt);
+  cam.zoom += (cam.targetZoom - cam.zoom) * k;
+  cam.x += (cam.targetX - cam.x) * k;
+  cam.y += (cam.targetY - cam.y) * k;
+  cam.roll += (cam.targetRoll - cam.roll) * k;
 }

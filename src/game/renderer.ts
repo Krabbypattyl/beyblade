@@ -4,8 +4,11 @@ import {
   KO_POCKETS,
   type BattleState,
   type BeyEntity,
+  type DynamicCameraState,
   type EnergyArc,
   type ImpactBurst,
+  type MangaImpactFX,
+  type SpeedlinesFX,
 } from './physics';
 import type { SpiritSkillDef } from '../types';
 import type { BakedTurntable } from '../voxel/partAssets';
@@ -38,21 +41,34 @@ function getSpiritImage(path: string): HTMLImageElement | null {
 }
 
 /**
- * 将鼠标/触控屏幕坐标精确映射为陀螺盘本地物理坐标
+ * 将鼠标/触控屏幕坐标精确映射为陀螺盘本地物理坐标（完整兼容动态推拉与微倾镜头！）
  */
 export function screenToArenaCoords(
   canvas: HTMLCanvasElement,
   clientX: number,
   clientY: number,
-  arenaRadius: number
+  arenaRadius: number,
+  camera?: DynamicCameraState
 ): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
   const px = ((clientX - rect.left) / (rect.width || 1)) * canvas.width;
   const py = ((clientY - rect.top) / (rect.height || 1)) * canvas.height;
-  const scaleFit = Math.min(canvas.width, canvas.height) / (arenaRadius * 2.38);
+  const camZoom = camera?.zoom ?? 1.0;
+  const camX = camera?.x ?? 0;
+  const camY = camera?.y ?? 0;
+  const camRoll = camera?.roll ?? 0;
+  const scaleFit = (Math.min(canvas.width, canvas.height) / (arenaRadius * 2.38)) * camZoom;
+
+  const dx = px - canvas.width / 2;
+  const dy = py - canvas.height / 2;
+  const cosR = Math.cos(-camRoll);
+  const sinR = Math.sin(-camRoll);
+  const rx = dx * cosR - dy * sinR;
+  const ry = dx * sinR + dy * cosR;
+
   return {
-    x: (px - canvas.width / 2) / scaleFit,
-    y: (py - canvas.height / 2) / scaleFit,
+    x: rx / scaleFit + camX,
+    y: ry / scaleFit + camY,
   };
 }
 
@@ -94,21 +110,17 @@ export function renderBattleCanvas(
   const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
   const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
 
-  // 爆裂解体电影级慢镜头推拉特写（1.0x -> 1.34x 镜头柔和聚焦解体点）
-  let camZoom = 1.0;
-  let camFocusX = 0;
-  let camFocusY = 0;
-  if (state.burstSlowMo) {
-    const p = 1 - state.burstSlowMo.timer / state.burstSlowMo.maxTimer;
-    const zoomCurve = p < 0.2 ? p / 0.2 : p < 0.8 ? 1.0 : Math.max(0, (1 - p) / 0.2);
-    camZoom = 1.0 + zoomCurve * 0.34;
-    camFocusX = state.burstSlowMo.x * 0.42 * zoomCurve;
-    camFocusY = state.burstSlowMo.y * 0.42 * zoomCurve;
-  }
+  // 统一动态推拉/微倾镜头（发射推镜、蓄力重冲、弹反/重撞、圣兽降临、敲飞出盘、破锁慢镜）
+  const camZoom = state.camera.zoom;
+  const camFocusX = state.camera.x;
+  const camFocusY = state.camera.y;
+  const camRoll = state.camera.roll;
 
   const scaleFit = (Math.min(width, height) / (state.arenaRadius * 2.38)) * camZoom;
-  ctx.translate(width / 2 + shakeX - camFocusX * scaleFit, height / 2 + shakeY - camFocusY * scaleFit);
+  ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+  if (Math.abs(camRoll) > 0.0005) ctx.rotate(camRoll);
   ctx.scale(scaleFit, scaleFit);
+  ctx.translate(-camFocusX, -camFocusY);
 
   // 2. 机械分段陀螺盘
   drawStadium(ctx, state);
@@ -186,6 +198,12 @@ export function renderBattleCanvas(
     ctx.restore();
   }
 
+  // 10.5. 动漫风格粗描边烟雾团（Comic Smoke Puffs）
+  drawSmokePuffs(ctx, state);
+
+  // 10.6. 圣兽降临垂直光柱（Light Pillar，仅前 0.85s 冲天爆发，不遮挡操作）
+  drawSummonLightPillars(ctx, state);
+
   // 11. 高对比度白热核 + 放射星芒撞击爆发（GYRODASH 灵魂打击感！）
   for (const burst of state.impactBursts) {
     drawImpactBurst(ctx, burst);
@@ -228,6 +246,14 @@ export function renderBattleCanvas(
   }
 
   ctx.restore();
+
+  // 13.5. 屏幕空间：高对比漫画冲击帧（2-3帧瞬间热血爆发）+ 径向动漫速度线
+  if (state.mangaImpact) {
+    drawMangaImpactFrame(ctx, width, height, state.mangaImpact, state);
+  }
+  if (state.speedlines) {
+    drawSpeedlines(ctx, width, height, state.speedlines, state.elapsed);
+  }
 
   // 14. 屏幕空间（位于盘外左右桌面侧翼与顶部窄带，绝不遮挡盘内对战视野！）
   if (state.player.activeSkill) {
@@ -815,20 +841,55 @@ function drawSkillGroundEffects(ctx: CanvasRenderingContext2D, state: BattleStat
     if (!b.alive || !b.activeSkill) continue;
     const sk = b.activeSkill;
     const t = state.elapsed;
+    const spinSign = b.stats.spin === 'right' ? 1 : -1;
 
     ctx.save();
     ctx.translate(b.x, b.y + 8);
     ctx.scale(1, 0.62);
 
+    // 1. 元素漩涡底盘（Elemental Whirlpool Vortex：多层高速螺旋能量带）
+    const rOuter = sk.kind === 'gravity_domain' ? 136 : 86;
+    const vortexGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, rOuter * 1.15);
+    vortexGrad.addColorStop(0, `${sk.accentColor}66`);
+    vortexGrad.addColorStop(0.45, `${sk.color}44`);
+    vortexGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = vortexGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rOuter * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6 条高速旋转元素漩涡旋臂
     ctx.save();
-    ctx.rotate(t * 2.6 * (b.stats.spin === 'right' ? 1 : -1));
+    ctx.rotate(t * 5.2 * spinSign);
+    ctx.lineCap = 'round';
+    for (let arm = 0; arm < 6; arm++) {
+      const baseA = (arm * Math.PI * 2) / 6;
+      ctx.strokeStyle = arm % 2 === 0 ? sk.color : sk.accentColor;
+      ctx.globalAlpha = arm % 2 === 0 ? 0.78 : 0.62;
+      ctx.lineWidth = arm % 2 === 0 ? 4.2 : 2.6;
+      ctx.beginPath();
+      for (let s = 0; s <= 12; s++) {
+        const frac = s / 12;
+        const rad = 14 + frac * (rOuter - 12);
+        const ang = baseA + frac * 1.45 * spinSign;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. 六芒星召唤法阵外框
+    ctx.save();
+    ctx.rotate(-t * 2.6 * spinSign);
     ctx.strokeStyle = sk.color;
     ctx.shadowColor = sk.color;
     ctx.shadowBlur = 14;
     ctx.lineWidth = 2.6;
     ctx.globalAlpha = 0.85;
 
-    const rOuter = sk.kind === 'gravity_domain' ? 128 : 74;
     ctx.beginPath();
     ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
     ctx.stroke();
@@ -854,27 +915,151 @@ function drawSkillGroundEffects(ctx: CanvasRenderingContext2D, state: BattleStat
     ctx.restore();
 
     if (sk.kind === 'gravity_domain') {
-      const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, 155);
-      grad.addColorStop(0, 'rgba(245, 158, 11, 0.42)');
-      grad.addColorStop(0.55, 'rgba(168, 85, 247, 0.18)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, 155, 0, Math.PI * 2);
-      ctx.fill();
-
       ctx.strokeStyle = sk.accentColor;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.8;
       for (let i = 0; i < 4; i++) {
-        const start = -t * 4.5 + i * 1.57;
+        const start = -t * 5.2 + i * 1.57;
         ctx.beginPath();
-        ctx.arc(0, 0, 52 + i * 26, start, start + 1.8);
+        ctx.arc(0, 0, 52 + i * 26, start, start + 1.85);
         ctx.stroke();
       }
     }
 
     ctx.restore();
   }
+}
+
+/**
+ * 圣兽降临垂直光柱（Light Pillar，模仿 Gyrobeast 召唤爆发感）
+ */
+function drawSummonLightPillars(ctx: CanvasRenderingContext2D, state: BattleState): void {
+  for (const b of [state.player, state.enemy]) {
+    if (!b.alive || !b.activeSkill) continue;
+    const sk = b.activeSkill;
+    const totalDur = sk.duration + (b.stats.setEffects.includes('abyss_4pc') ? 1.0 : 0);
+    const elapsedSinceCast = Math.max(0, totalDur - b.skillTimer);
+    if (elapsedSinceCast > 0.95) continue;
+
+    const p = elapsedSinceCast / 0.95;
+    const alpha = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+    const pillarW = 34 + (1 - p) * 28;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, alpha * 0.62);
+    const grad = ctx.createLinearGradient(b.x - pillarW, b.y, b.x + pillarW, b.y);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.28, sk.color);
+    grad.addColorStop(0.5, '#ffffff');
+    grad.addColorStop(0.72, sk.color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(b.x - pillarW, b.y - 340, pillarW * 2, 354);
+    ctx.restore();
+  }
+}
+
+/**
+ * 动漫卡通烟雾团（Cel-Shaded Comic Smoke Puffs）
+ */
+function drawSmokePuffs(ctx: CanvasRenderingContext2D, state: BattleState): void {
+  if (state.smokePuffs.length === 0) return;
+  ctx.save();
+  for (const s of state.smokePuffs) {
+    const t = Math.max(0, s.life / s.maxLife);
+    ctx.globalAlpha = Math.min(0.92, t * 1.25);
+    ctx.fillStyle = s.color;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * 径向动漫速度线（Radial Anime Speedlines）：框住外缘，中心 56% 保持通透！
+ */
+function drawSpeedlines(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fx: SpeedlinesFX,
+  elapsed: number
+): void {
+  const frac = Math.max(0, fx.timer / fx.maxTimer);
+  const alpha = Math.min(1, frac * 1.6) * fx.intensity * 0.68;
+  if (alpha <= 0.02) return;
+
+  const cx = width / 2;
+  const cy = height / 2;
+  const maxR = Math.hypot(cx, cy) * 1.08;
+  const lineCount = 40;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = alpha;
+  for (let i = 0; i < lineCount; i++) {
+    const jitter = Math.sin(i * 17.3 + Math.floor(elapsed * 28) * 1.7);
+    const a = (i * Math.PI * 2) / lineCount + jitter * 0.035;
+    const innerR = Math.min(width, height) * (0.37 + ((i * 7) % 5) * 0.038 + Math.abs(jitter) * 0.04);
+    const halfSpread = 0.011 + ((i * 3) % 3) * 0.004;
+
+    ctx.fillStyle = i % 3 === 0 ? '#ffffff' : fx.color;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+    ctx.lineTo(Math.cos(a - halfSpread) * maxR, Math.sin(a - halfSpread) * maxR);
+    ctx.lineTo(Math.cos(a + halfSpread) * maxR, Math.sin(a + halfSpread) * maxR);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * 高对比漫画冲击帧（2-3 帧瞬间热血定格闪爆，参考 Gyrobeast 漫画打击帧！）
+ */
+function drawMangaImpactFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fx: MangaImpactFX,
+  state: BattleState
+): void {
+  const frac = Math.max(0, fx.timer / fx.maxTimer);
+  if (frac <= 0.01) return;
+
+  // 将物理撞击坐标映射到屏幕中心附近
+  const scaleFit = (Math.min(width, height) / (state.arenaRadius * 2.38)) * state.camera.zoom;
+  const sx = width / 2 + (fx.x - state.camera.x) * scaleFit;
+  const sy = height / 2 + (fx.y - state.camera.y) * scaleFit;
+  const maxR = Math.hypot(width, height);
+
+  ctx.save();
+  // 1. 瞬态高对比色调冲刷（仅持续 2-3 帧，轻透不糊眼）
+  ctx.globalAlpha = frac * 0.34;
+  ctx.fillStyle = frac > 0.55 ? fx.accent : fx.color;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. 漫画黑/白/主色交叉放射锐角尖刺（避开正中心陀螺主体）
+  ctx.translate(sx, sy);
+  ctx.globalAlpha = frac * 0.85;
+  const spikes = 22;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i * Math.PI * 2) / spikes + fx.seed;
+    const inner = 54 + ((i * 19) % 38);
+    const spread = i % 2 === 0 ? 0.048 : 0.026;
+    ctx.fillStyle = i % 3 === 0 ? '#090d16' : i % 3 === 1 ? '#ffffff' : fx.color;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+    ctx.lineTo(Math.cos(a - spread) * maxR, Math.sin(a - spread) * maxR);
+    ctx.lineTo(Math.cos(a + spread) * maxR, Math.sin(a + spread) * maxR);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawLootCrates(ctx: CanvasRenderingContext2D, state: BattleState): void {

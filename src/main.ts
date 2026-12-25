@@ -890,36 +890,47 @@ class BeybladeApp {
     return `
       <div class="battle-shell">
         <div class="hud-versus">
-          <div class="fighter-hud player">
-            <div class="fighter-title">
-              <span>${p.name} · <small style="color:${ARCHETYPE_META[p.stats.type].color}">${ARCHETYPE_META[p.stats.type].label}/${p.stats.spin === 'right' ? '正转' : '反转'}</small></span>
-              <span style="font-size:11px;color:#38bdf8">${rel.label}</span>
+          <div class="fighter-hud player anime-hud">
+            <div class="hud-portrait-wrap">
+              <div id="hud-p-ring" class="hud-portrait-ring" style="--ring-col:${p.stats.skill.color};--res-pct:${Math.floor(p.resonance)}%">
+                <div class="hud-portrait-inner">
+                  <img src="${p.stats.skill.spritePath}" alt="${p.stats.skill.spiritName}" />
+                </div>
+              </div>
+              <span id="hud-p-res-txt" class="hud-res-pill">${Math.floor(p.resonance)}%</span>
             </div>
-            ${
-              p.stats.activeSets.some((s) => s.activeTiers.length > 0)
-                ? `<div class="hud-set-row">${p.stats.activeSets
-                    .filter((s) => s.activeTiers.length > 0)
-                    .map(
-                      (s) =>
-                        `<span class="hud-set-chip" style="color:${s.set.color};background:${s.set.bgColor};border-color:${s.set.color}66">${s.set.icon} ${s.set.name.replace('套', '')}${s.activeTiers[s.activeTiers.length - 1].requiredCount}件</span>`
-                    )
-                    .join('')}</div>`
-                : ''
-            }
-            <div class="bar-line">
-              <span>转速</span>
-              <div class="bar-bg"><div id="hud-p-rpm" class="bar-val" style="width:100%;background:#38bdf8"></div></div>
-              <strong id="hud-p-rpm-txt" style="width:42px;text-align:right">${Math.round(p.rpm)}</strong>
-            </div>
-            <div class="bar-line">
-              <span>锁紧</span>
-              <div class="bar-bg"><div id="hud-p-lock" class="bar-val" style="width:100%;background:#fbbf24"></div></div>
-              <strong id="hud-p-lock-txt" style="width:42px;text-align:right">${Math.round(p.lock)}</strong>
-            </div>
-            <div class="bar-line">
-              <span>共鸣</span>
-              <div class="bar-bg"><div id="hud-p-res" class="bar-val" style="width:24%;background:#a855f7"></div></div>
-              <strong id="hud-p-res-txt" style="width:42px;text-align:right">24%</strong>
+            <div class="hud-stats-col">
+              <div class="fighter-title">
+                <div class="fighter-name-group">
+                  <span class="fighter-name">${p.name}</span>
+                  <small class="fighter-type-pill" style="color:${ARCHETYPE_META[p.stats.type].color};border-color:${ARCHETYPE_META[p.stats.type].color}55">${ARCHETYPE_META[p.stats.type].label}·${p.stats.spin === 'right' ? '正' : '反'}</small>
+                  <span class="fighter-rel" style="color:#38bdf8">${rel.label}</span>
+                </div>
+                <strong id="hud-p-rpm-txt" class="hud-rpm-big" style="color:#7dd3fc">${Math.round(p.rpm)}</strong>
+              </div>
+              ${
+                p.stats.activeSets.some((s) => s.activeTiers.length > 0)
+                  ? `<div class="hud-set-row">${p.stats.activeSets
+                      .filter((s) => s.activeTiers.length > 0)
+                      .map(
+                        (s) =>
+                          `<span class="hud-set-chip" style="color:${s.set.color};background:${s.set.bgColor};border-color:${s.set.color}66">${s.set.icon} ${s.set.name.replace('套', '')}${s.activeTiers[s.activeTiers.length - 1].requiredCount}件</span>`
+                      )
+                      .join('')}</div>`
+                  : ''
+              }
+              <div class="bar-line">
+                <span>转速</span>
+                <div class="bar-bg anime-bar"><div id="hud-p-rpm" class="bar-val" style="width:100%;background:linear-gradient(90deg,#0284c7,#38bdf8)"></div></div>
+              </div>
+              <div class="bar-line">
+                <span>锁紧</span>
+                <div class="bar-bg anime-bar"><div id="hud-p-lock" class="bar-val" style="width:100%;background:linear-gradient(90deg,#d97706,#fbbf24)"></div></div>
+                <strong id="hud-p-lock-txt" class="hud-mini-num">${Math.round(p.lock)}</strong>
+              </div>
+              <div class="bar-line" style="display:none">
+                <div class="bar-bg"><div id="hud-p-res" class="bar-val" style="width:24%"></div></div>
+              </div>
             </div>
           </div>
 
@@ -931,36 +942,46 @@ class BeybladeApp {
             </div>
           </div>
 
-          <div class="fighter-hud enemy">
-            <div class="fighter-title">
-              <span>${e.name}</span>
-              <small style="color:${ARCHETYPE_META[e.stats.type].color}">${ARCHETYPE_META[e.stats.type].label}/${e.stats.spin === 'right' ? '正转' : '反转'}</small>
+          <div class="fighter-hud enemy anime-hud">
+            <div class="hud-stats-col">
+              <div class="fighter-title">
+                <strong id="hud-e-rpm-txt" class="hud-rpm-big" style="color:#fda4af">${Math.round(e.rpm)}</strong>
+                <div class="fighter-name-group" style="justify-content:flex-end">
+                  <small class="fighter-type-pill" style="color:${ARCHETYPE_META[e.stats.type].color};border-color:${ARCHETYPE_META[e.stats.type].color}55">${ARCHETYPE_META[e.stats.type].label}·${e.stats.spin === 'right' ? '正' : '反'}</small>
+                  <span class="fighter-name">${e.name}</span>
+                </div>
+              </div>
+              ${
+                e.stats.activeSets.some((s) => s.activeTiers.length > 0)
+                  ? `<div class="hud-set-row" style="justify-content:flex-end">${e.stats.activeSets
+                      .filter((s) => s.activeTiers.length > 0)
+                      .map(
+                        (s) =>
+                          `<span class="hud-set-chip" style="color:${s.set.color};background:${s.set.bgColor};border-color:${s.set.color}66">${s.set.icon} ${s.set.name.replace('套', '')}${s.activeTiers[s.activeTiers.length - 1].requiredCount}件</span>`
+                      )
+                      .join('')}</div>`
+                  : ''
+              }
+              <div class="bar-line">
+                <span>转速</span>
+                <div class="bar-bg anime-bar"><div id="hud-e-rpm" class="bar-val" style="width:100%;background:linear-gradient(90deg,#e11d48,#fb7185)"></div></div>
+              </div>
+              <div class="bar-line">
+                <span>锁紧</span>
+                <div class="bar-bg anime-bar"><div id="hud-e-lock" class="bar-val" style="width:100%;background:linear-gradient(90deg,#d97706,#fbbf24)"></div></div>
+                <strong id="hud-e-lock-txt" class="hud-mini-num">${Math.round(e.lock)}</strong>
+              </div>
+              <div class="bar-line" style="display:none">
+                <div class="bar-bg"><div id="hud-e-res" class="bar-val" style="width:24%"></div></div>
+              </div>
             </div>
-            ${
-              e.stats.activeSets.some((s) => s.activeTiers.length > 0)
-                ? `<div class="hud-set-row">${e.stats.activeSets
-                    .filter((s) => s.activeTiers.length > 0)
-                    .map(
-                      (s) =>
-                        `<span class="hud-set-chip" style="color:${s.set.color};background:${s.set.bgColor};border-color:${s.set.color}66">${s.set.icon} ${s.set.name.replace('套', '')}${s.activeTiers[s.activeTiers.length - 1].requiredCount}件</span>`
-                    )
-                    .join('')}</div>`
-                : ''
-            }
-            <div class="bar-line">
-              <span>转速</span>
-              <div class="bar-bg"><div id="hud-e-rpm" class="bar-val" style="width:100%;background:#fb7185"></div></div>
-              <strong id="hud-e-rpm-txt" style="width:42px;text-align:right">${Math.round(e.rpm)}</strong>
-            </div>
-            <div class="bar-line">
-              <span>锁紧</span>
-              <div class="bar-bg"><div id="hud-e-lock" class="bar-val" style="width:100%;background:#fbbf24"></div></div>
-              <strong id="hud-e-lock-txt" style="width:42px;text-align:right">${Math.round(e.lock)}</strong>
-            </div>
-            <div class="bar-line">
-              <span>共鸣</span>
-              <div class="bar-bg"><div id="hud-e-res" class="bar-val" style="width:24%;background:#f97316"></div></div>
-              <strong id="hud-e-res-txt" style="width:42px;text-align:right">24%</strong>
+            <div class="hud-portrait-wrap">
+              <div id="hud-e-ring" class="hud-portrait-ring" style="--ring-col:${e.stats.skill.color};--res-pct:${Math.floor(e.resonance)}%">
+                <div class="hud-portrait-inner">
+                  <img src="${e.stats.skill.spritePath}" alt="${e.stats.skill.spiritName}" />
+                </div>
+              </div>
+              <span id="hud-e-res-txt" class="hud-res-pill">${Math.floor(e.resonance)}%</span>
             </div>
           </div>
         </div>
@@ -1396,13 +1417,25 @@ class BeybladeApp {
       } else if (this.battle.phase === 'fighting') {
         aimPointerId = e.pointerId;
         battleCanvas.setPointerCapture?.(e.pointerId);
-        const pt = screenToArenaCoords(battleCanvas, e.clientX, e.clientY, this.battle.arenaRadius);
+        const pt = screenToArenaCoords(
+          battleCanvas,
+          e.clientX,
+          e.clientY,
+          this.battle.arenaRadius,
+          this.battle.camera
+        );
         setAimTarget(this.battle, true, pt.x, pt.y, true);
       }
     });
     battleCanvas?.addEventListener('pointermove', (e) => {
       if (!this.battle || this.battle.phase !== 'fighting') return;
-      const pt = screenToArenaCoords(battleCanvas, e.clientX, e.clientY, this.battle.arenaRadius);
+      const pt = screenToArenaCoords(
+        battleCanvas,
+        e.clientX,
+        e.clientY,
+        this.battle.arenaRadius,
+        this.battle.camera
+      );
       setAimTarget(this.battle, true, pt.x, pt.y, aimPointerId === e.pointerId);
     });
     battleCanvas?.addEventListener('pointerup', (e) => {
@@ -1411,7 +1444,13 @@ class BeybladeApp {
         aimPointerId = -1;
         battleCanvas.releasePointerCapture?.(e.pointerId);
         if (this.battle.phase === 'fighting') {
-          const pt = screenToArenaCoords(battleCanvas, e.clientX, e.clientY, this.battle.arenaRadius);
+          const pt = screenToArenaCoords(
+            battleCanvas,
+            e.clientX,
+            e.clientY,
+            this.battle.arenaRadius,
+            this.battle.camera
+          );
           triggerPlayerDash(this.battle, pt.x, pt.y);
           setAimTarget(this.battle, e.pointerType === 'mouse', pt.x, pt.y, false);
         }
@@ -1625,6 +1664,15 @@ class BeybladeApp {
     setBar('hud-e-rpm', (e.rpm / e.maxRpm) * 100, 'hud-e-rpm-txt', `${Math.round(e.rpm)}`);
     setBar('hud-e-lock', (e.lock / e.maxLock) * 100, 'hud-e-lock-txt', `${Math.round(e.lock)}`);
     setBar('hud-e-res', e.resonance, 'hud-e-res-txt', `${Math.floor(e.resonance)}%`);
+
+    const syncRing = (ringId: string, res: number) => {
+      const ring = document.getElementById(ringId);
+      if (!ring) return;
+      ring.style.setProperty('--res-pct', `${Math.max(0, Math.min(100, res)).toFixed(1)}%`);
+      ring.classList.toggle('res-full', res >= 100);
+    };
+    syncRing('hud-p-ring', p.resonance);
+    syncRing('hud-e-ring', e.resonance);
 
     const bagEl = document.getElementById('hud-bag-count');
     if (bagEl) {
